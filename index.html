@@ -2433,17 +2433,17 @@ input.sheet__num-in[type="text"] {
 }
 /* 가리기: 입력창에서는 고칠 수 있게 글자가 보이고, 프리뷰와 저장 이미지에서는 안 보임 */
 #editor mark.mask {
-  color: #b5b5b5 !important;
-  background: linear-gradient(#000000, #000000) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
+  color: inherit;
+  background: linear-gradient(rgba(128, 128, 128, 0.5), rgba(128, 128, 128, 0.5)) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
+  background: linear-gradient(color-mix(in srgb, currentColor 38%, transparent), color-mix(in srgb, currentColor 38%, transparent)) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 #editor mark.mask[data-slot="2"] {
-  color: inherit !important;
-  background: linear-gradient(rgba(128, 128, 128, 0.36), rgba(128, 128, 128, 0.36)) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
+  background: repeating-linear-gradient(90deg, rgba(128, 128, 128, 0.36) 0 4px, rgba(128, 128, 128, 0.14) 0 8px) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, currentColor 30%, transparent) 0 4px, color-mix(in srgb, currentColor 11%, transparent) 0 8px) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
 }
 #editor mark.mask * {
-  color: inherit !important;
   background: 0 0 !important;
 }
 #editor mark.em {
@@ -3625,7 +3625,7 @@ img[src^="imgdb:"] {
   color: inherit;
   -webkit-text-fill-color: transparent !important;
   text-decoration: none !important;
-  background: linear-gradient(#000000, #000000) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
+  background: linear-gradient(var(--mask-ink, #000000), var(--mask-ink, #000000)) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
 }
 #canvas mark.mask.mosaic,
 .canvas-clone mark.mask.mosaic {
@@ -3636,6 +3636,18 @@ img[src^="imgdb:"] {
   -webkit-text-fill-color: transparent !important;
   text-decoration: none !important;
   background: 0 0 !important;
+}
+#canvas mark.mask.split,
+.canvas-clone mark.mask.split {
+  background: 0 0 !important;
+}
+#canvas mark.mask.split .mask-part,
+.canvas-clone mark.mask.split .mask-part {
+  background: linear-gradient(var(--mask-ink, #000000), var(--mask-ink, #000000)) 0 var(--mask-top, 0) / 100% var(--mask-h, 100%) no-repeat !important;
+}
+#canvas mark.mask.mosaic.split .mask-part,
+.canvas-clone mark.mask.mosaic.split .mask-part {
+  background: var(--mosaic, none) 0 var(--mask-top, 0) / auto var(--mask-h, 100%) repeat-x !important;
 }
 #canvas mark.mask::selection,
 #canvas mark.mask *::selection {
@@ -10421,8 +10433,8 @@ img[src^="imgdb:"] {
     var n = Math.imul(variant * 7919 + row * 104729 + col % MOSAIC_COLS * 1299709 + 17, 2654435761);
     n = Math.imul(n ^ n >>> 15, 2246822519);
     n = (n ^ n >>> 13) >>> 0;
-    var edge = row === 0 || row === MOSAIC_ROWS - 1 ? 0.62 : 1;
-    return (0.16 + n % 1000 / 1000 * 0.5) * edge;
+    var edge = row === 0 || row === MOSAIC_ROWS - 1 ? 0.7 : 1;
+    return (0.26 + n % 1000 / 1000 * 0.53) * edge;
   }
   function mosaicTile(color, variant) {
     var key = color + "|" + variant;
@@ -10443,10 +10455,57 @@ img[src^="imgdb:"] {
     }
     return _mosaicTiles[key];
   }
-  function maskInk(el) {
-    var node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false).nextNode();
-    return getComputedStyle(node ? node.parentNode : el).color;
+  function maskTexts(el) {
+    var list = [];
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var node;
+    while (node = walker.nextNode()) {
+      if (node.nodeValue.replace(/\u200b/g, "") !== "") {
+        list.push(node);
+      }
+    }
+    return list;
   }
+  // 글자색을 따라 칠할 칸. 한 번에 가린 글에 색이나 크기가 섞여 있으면 글자마다 나눔
+  function maskParts(el) {
+    if (el.classList.contains("split")) {
+      return [].slice.call(el.querySelectorAll(".mask-part"));
+    }
+    var texts = maskTexts(el);
+    var own = getComputedStyle(el);
+    var first = texts.length ? getComputedStyle(texts[0].parentNode).color : own.color;
+    var mixed = texts.some(function (node) {
+      var cs = getComputedStyle(node.parentNode);
+      return cs.color !== first || cs.fontSize !== own.fontSize;
+    });
+    if (!mixed) {
+      el.style.setProperty("--mask-ink", first);
+      return [el];
+    }
+    return texts.map(function (node) {
+      var part = document.createElement("span");
+      part.className = "mask-part";
+      part.style.setProperty("--mask-ink", getComputedStyle(node.parentNode).color);
+      node.parentNode.insertBefore(part, node);
+      part.appendChild(node);
+      return part;
+    }).filter(function (part, index) {
+      if (!index) {
+        el.classList.add("split");
+      }
+      return true;
+    });
+  }
+  function eachMaskPart(run) {
+    var index = 0;
+    [].forEach.call($canvas.querySelectorAll("mark.mask"), function (el) {
+      var mosaic = el.classList.contains("mosaic");
+      maskParts(el).forEach(function (part) {
+        run(part, part.style.getPropertyValue("--mask-ink").trim() || "#000000", mosaic, index++ % 8);
+      });
+    });
+  }
+
   /* 한글 한 칸의 높이를 글꼴마다 재서, 글꼴에 딸린 위아래 여백은 빼고 가림. 단위는 em */
   var _glyphBoxes = {};
   var _glyphCtx = document.createElement("canvas").getContext("2d");
@@ -10498,23 +10557,21 @@ img[src^="imgdb:"] {
   }
   function paintMasks() {
     setMaskBox($editor, $editor);
-    [].forEach.call($canvas.querySelectorAll("mark.mask"), function (el) {
-      setMaskBox(el, el);
-    });
-    [].forEach.call($canvas.querySelectorAll("mark.mask.mosaic"), function (el, index) {
-      el.style.setProperty("--mosaic", mosaicTile(maskInk(el), index % 8));
+    eachMaskPart(function (part, ink, mosaic, variant) {
+      setMaskBox(part, part);
+      if (mosaic) {
+        part.style.setProperty("--mosaic", mosaicTile(ink, variant));
+      }
     });
   }
   // 저장 이미지에 그릴 가리기 칸 목록. origin은 프리뷰 왼쪽 위 좌표
   function collectMasks(origin) {
     var list = [];
-    var index = 0;
-    [].forEach.call($canvas.querySelectorAll("mark.mask"), function (el) {
-      var mosaic = el.classList.contains("mosaic");
+    eachMaskPart(function (el, ink, mosaic, variant) {
       var item = {
         mosaic: mosaic,
-        color: mosaic ? maskInk(el) : "#000000",
-        variant: mosaic ? index++ % 8 : 0,
+        color: ink,
+        variant: variant,
         rects: []
       };
       var run = 0;
@@ -11275,7 +11332,7 @@ img[src^="imgdb:"] {
           });
         }
         mapRes3.push({
-          label: "까맣게 가리기",
+          label: "가리기",
           preview: MASK_ICON[0],
           run: function () {
             applyFormat("mask", null, null, false, 1);
